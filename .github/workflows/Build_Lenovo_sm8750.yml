@@ -27,6 +27,12 @@ on:
         required: false
         default: ''
 
+      disable_kasan:
+        description: "关闭 KASAN 调试配置（排查 KP 卡开机用）"
+        required: false
+        default: false
+        type: boolean
+
       enable_bbg:
         description: "开启BBG基带守护"
         required: false
@@ -542,6 +548,12 @@ jobs:
         run: |
           cd kernel_workspace
           DEFCONFIG="./common/arch/arm64/configs/gki_defconfig"
+
+          # ==================== 可选：关闭 KASAN ====================
+          if [ "${{ github.event.inputs.disable_kasan }}" = "true" ]; then
+            echo "# CONFIG_KASAN is not set" >> "$DEFCONFIG"
+            echo "==> 已追加 # CONFIG_KASAN is not set"
+          fi
 
           # ==================== Droidspaces 内核配置 ====================
           if [ "${{ env.ENABLE_DROIDSPACES }}" != "off" ]; then
