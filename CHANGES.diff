@@ -1,0 +1,57 @@
+--- .github/workflows/Build_Lenovo_sm8750.yml.bak-orig	2026-12-05 00:49:20.257090200 +0800
++++ .github/workflows/Build_Lenovo_sm8750.yml	2026-12-05 00:50:01.356953600 +0800
+@@ -450,13 +450,15 @@
+           sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/lockdown/lockdown,baseband_guard/ } }' ./common/security/Kconfig
+ 
+       
+-      - name: ⚙️ Set BakaSU (设置BakaSU)
++      - name: ⚙️ Set SukiSU Nova (设置SukiSU Nova)
+         run: |
+           cd kernel_workspace
+-          echo "正在配置BakaSU..."
+-          curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -s main
+-          cd ./KernelSU 
+-          KSU_VERSION=$(expr $(git rev-list --count origin/main 2>/dev/null) + 30700 2>/dev/null || echo 114514)
++          echo "正在配置SukiSU Nova (builtin)..."
++          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/builtin/kernel/setup.sh" | bash -s builtin
++          cd ./KernelSU
++          KSU_VERSION=$(expr $(git rev-list --count main) + 30000 - 4001)
+           echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
++          echo "KSU_COMMIT=$(git rev-parse --short=8 HEAD)" >> $GITHUB_ENV
+           echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+ 
+@@ -617,19 +617,7 @@
+ 
+           # ==================== KSU 配置 ====================
+           echo "CONFIG_KSU=y" >> "$DEFCONFIG"
++          echo "CONFIG_KPM=y" >> "$DEFCONFIG"
+ 
+-          echo 'CONFIG_KSU_FULL_NAME_FORMAT="%TAG_NAME%-%COMMIT_SHA%-Re-TG@qdykernel"' >> "$DEFCONFIG"
+ 
+           # ==================== SUSFS 配置 ====================
+             echo "CONFIG_KSU_SUSFS=y" >> "$DEFCONFIG"
+-            echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> "$DEFCONFIG"
+-            echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y" >> "$DEFCONFIG"
+-            echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> "$DEFCONFIG"
+-            echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> "$DEFCONFIG"
+-            echo "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y" >> "$DEFCONFIG"
+@@ -734,6 +730,7 @@
+           sudo rm -rf /opt/ghc &
+           sudo rm -rf /opt/hostedtoolcache/CodeQL &
+           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache clang" LD="ld.lld" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig &&
++          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- HOSTLD=ld.lld O=out headers_install &&
+           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error Image
+           
+           # 编译后时间劫持二次校验
+@@ -842,7 +839,7 @@
+         if: ${{ env.ENABLE_SIGNED == 'true' }}
+         uses: actions/upload-artifact@v5
+         with:
+-         name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_BakaSU_AOSP_Signed
++         name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_SukiSUNova_AOSP_Signed
+          path: kernel_workspace/boot_avb_tool/AOSP-Testkey-BootSigner-main/boot.img
+ 
+   upload_rekernel:
