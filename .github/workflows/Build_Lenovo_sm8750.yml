@@ -40,7 +40,7 @@ on:
         type: boolean
 
       enable_kpatch:
-        description: "集成 KernelPatch + KPM（自动关闭 EFI 头并打入官方路由 kpimg）"
+        description: "启用 KernelPatch + KPM（自动关闭 EFI 得非 PE 内核，打入官方 kpimg 后管理器可加载 KPM）"
         required: false
         default: false
         type: boolean
@@ -110,6 +110,7 @@ jobs:
       ENABLE_BBG: ${{ github.event.inputs.enable_bbg }}
       ENABLE_SUSFS: ${{ github.event.inputs.enable_susfs }}
       ENABLE_SIGNED: ${{ github.event.inputs.enable_signed }}
+      ENABLE_KPATCH: ${{ github.event.inputs.enable_kpatch }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -497,8 +498,13 @@ jobs:
           cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
           cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
           cd ./common
-          patch -p1 < 50_add_susfs_in_gki-android15-6.6.patch || true
+          patch -p1 < 50_add_susfs_in_gki-android15-6.6.patch
           patch -p1 -N -F 3 < 69_hide_stuff.patch || true
+          test -f ./fs/susfs.c || { echo "::error::SUSFS 补丁未落地：fs/susfs.c 不存在"; exit 1; }
+          test -f ./include/linux/susfs.h || { echo "::error::SUSFS 头文件缺失：include/linux/susfs.h"; exit 1; }
+          SUSFS_VER=$(grep -m1 -oE 'SUSFS_VERSION[[:space:]]+"[^"]+"' ./include/linux/susfs.h | grep -oE 'v[0-9.]+' || true)
+          echo "SUSFS_VER=$SUSFS_VER" >> $GITHUB_ENV
+          echo "SUSFS 版本: $SUSFS_VER"
           case "${{ env.KERNEL_VERSION }}" in
             6.6.56)
               echo "[INFO] 当前构建内核版本为6.6.56，正在修复 undeclared identifier 'vma' 编译错误"
@@ -672,6 +678,7 @@ jobs:
             echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> "$DEFCONFIG"
             echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> "$DEFCONFIG"
             echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> "$DEFCONFIG"
+            echo "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y" >> "$DEFCONFIG"
           else
             echo "未启用SUSFS 跳过SUSFS配置"
           fi
@@ -777,6 +784,17 @@ jobs:
           echo "--- 编译后环境时间: $(LD_PRELOAD=$PRELOAD_LIBS date) ---"
           echo "--- 编译后环境文件时间戳: ---"
           LD_PRELOAD=$PRELOAD_LIBS stat ./Makefile
+          # ===== 构建自检（按 SukiSU 官方约定）=====
+          test -f out/usr/include/linux/unistd.h || { echo "::error::headers_install 未生效，KernelSU preinit 会被禁用"; exit 1; }
+          test -f out/drivers/kernelsu/preinit/blob.o || { echo "::error::KernelSU preinit 未编译（shell-at-init 缺失）"; exit 1; }
+          grep -q "^CONFIG_KSU=y" out/.config || { echo "::error::CONFIG_KSU 未启用"; exit 1; }
+          if [ "$ENABLE_SUSFS" = "true" ]; then grep -q "^CONFIG_KSU_SUSFS=y" out/.config || { echo "::error::CONFIG_KSU_SUSFS 未启用"; exit 1; }; fi
+          if [ "$ENABLE_KPATCH" = "true" ]; then
+            if grep -q "^CONFIG_EFI=y" out/.config; then echo "::error::KernelPatch 需要非 PE 内核，但 CONFIG_EFI=y"; exit 1; fi
+            grep -q "^CONFIG_KPM=y" out/.config || { echo "::error::KPM 需要 CONFIG_KPM=y"; exit 1; }
+            grep -q "^CONFIG_KALLSYMS_ALL=y" out/.config || { echo "::error::KPM 需要 CONFIG_KALLSYMS_ALL=y"; exit 1; }
+          fi
+          grep -E "^CONFIG_(KSU|KPM|KSU_SUSFS|EFI|KALLSYMS|KALLSYMS_ALL|KASAN)=" out/.config | tee out/config-ksu.txt || true
           echo "内核编译完成！"
           echo "ccache状态："
           ccache -s
@@ -852,23 +870,44 @@ jobs:
         run: |
           set -o pipefail
           cd kernel_workspace
-          aria2c -s4 -x4 "https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/kptools-linux" -o kptools-linux
+          IMG=./common/out/arch/arm64/boot/Image
+          # kptools-linux-nop = SukiSU fork 源码 + 非 PE 入口回退（官方 0.14.0 只认 offset0 为 b 的布局）
+          aria2c -s4 -x4 "https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/kptools-linux-nop" -o kptools-linux-nop
           aria2c -s4 -x4 "https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/kpimg" -o kpimg
-          chmod +x ./kptools-linux
-          ./kptools-linux -p -i ./common/out/arch/arm64/boot/Image -k ./kpimg -o ./common/out/arch/arm64/boot/Image.kp | tee /tmp/kp.log
-          if ! grep -q "kernel uefi header: false" /tmp/kp.log; then
-            echo "::error::KernelPatch 需要非 PE 布局内核，当前 Image 仍是 PE(UEFI) 头，无法接管"
-            exit 1
-          fi
-          grep -q "patch done" /tmp/kp.log
-          mv ./common/out/arch/arm64/boot/Image.kp ./common/out/arch/arm64/boot/Image
-          ls -l ./common/out/arch/arm64/boot/Image
-          rm -f ./kptools-linux ./kpimg
+          echo "8d19c43632ab4f71341813c4f84295c3281a3f9cddbb107806ceb5a74d76540f  kptools-linux-nop" | sha256sum -c -
+          echo "ab020f31ca1c058603917e46d8a6691fbce0dd5cdc135a9cd8dc780e89472716  kpimg" | sha256sum -c -
+          chmod +x ./kptools-linux-nop
+          python3 - "$IMG" <<'PYEOF'
+          import sys
+          d=open(sys.argv[1],'rb').read(8)
+          assert d[:4]==bytes([0x1f,0x20,0x03,0xd5]), '::error::Image 头部不是 nop（PE/UEFI 或未知布局）: %s' % d.hex()
+          w=int.from_bytes(d[4:8],'little')
+          assert w>>26 == 0x05, '::error::offset4 不是 b 指令: %08x' % w
+          print('[ok] 非 PE 布局，入口 b 指令待改指 kpimg')
+          PYEOF
+          ./kptools-linux-nop -p -i "$IMG" -k ./kpimg -o "$IMG.kp" | tee /tmp/kp.log
+          grep -q "kernel uefi header: false" /tmp/kp.log || { echo "::error::kptools 判定为 PE(UEFI) 布局，拒绝接管"; exit 1; }
+          grep -q "patch done" /tmp/kp.log || { echo "::error::kptools 未完成打补丁"; exit 1; }
+          python3 - "$IMG.kp" <<'PYEOF'
+          import sys
+          d=open(sys.argv[1],'rb').read(8)
+          assert d[:4]==bytes([0x1f,0x20,0x03,0xd5]), '::error::补丁后头部异常: %s' % d.hex()
+          w=int.from_bytes(d[4:8],'little')
+          assert w>>26 == 0x05, '::error::补丁后入口不是 b 指令: %08x' % w
+          imm=w & 0x03ffffff
+          assert imm!=0, '::error::入口跳转立即数为 0'
+          print('[ok] 入口已改指 kpimg, imm26=0x%06x' % imm)
+          PYEOF
+          mv "$IMG.kp" "$IMG"
+          ls -l "$IMG"
+          rm -f ./kptools-linux-nop ./kpimg
 
       - name: 📦 ReName Image  (修改镜像名)
         run: |
           cd kernel_workspace/common/out/arch/arm64/boot
           cp ./Image "./kernel"
+          echo "SukiSU 版本串: $($strings ./Image | grep -m1 -oE 'v[0-9]+[.][0-9]+[.][0-9]+-[0-9a-f]{6,}@[A-Za-z0-9._-]+' || echo unknown)"
+          echo "SUSFS 版本: $SUSFS_VER"
 
       - name: 📤 Upload Image (上传 Image)
         uses: actions/upload-artifact@v5
@@ -897,7 +936,7 @@ jobs:
         if: ${{ env.ENABLE_SIGNED == 'true' }}
         uses: actions/upload-artifact@v5
         with:
-         name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_SukiSUNova_AOSP_Signed
+         name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_SukiSUNova${{ github.event.inputs.enable_kpatch == 'true' && '_KPM' || '' }}_AOSP_Signed
          path: kernel_workspace/boot_avb_tool/AOSP-Testkey-BootSigner-main/boot.img
 
   upload_rekernel:
