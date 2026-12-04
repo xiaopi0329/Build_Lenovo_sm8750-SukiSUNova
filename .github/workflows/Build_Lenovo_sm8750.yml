@@ -27,6 +27,12 @@ on:
         required: false
         default: ''
 
+      disable_efi:
+        description: "关闭 CONFIG_EFI / EFI_STUB（生成非 PE 布局的内核，用于 KP 引导对照）"
+        required: false
+        default: false
+        type: boolean
+
       disable_kasan:
         description: "关闭 KASAN 调试配置（排查 KP 卡开机用）"
         required: false
@@ -548,6 +554,13 @@ jobs:
         run: |
           cd kernel_workspace
           DEFCONFIG="./common/arch/arm64/configs/gki_defconfig"
+
+          # ==================== 可选：关闭 EFI 头 ====================
+          if [ "${{ github.event.inputs.disable_efi }}" = "true" ]; then
+            echo "# CONFIG_EFI is not set" >> "$DEFCONFIG"
+            echo "# CONFIG_EFI_STUB is not set" >> "$DEFCONFIG"
+            echo "==> 已关闭 CONFIG_EFI / CONFIG_EFI_STUB"
+          fi
 
           # ==================== 可选：关闭 KASAN ====================
           if [ "${{ github.event.inputs.disable_kasan }}" = "true" ]; then
