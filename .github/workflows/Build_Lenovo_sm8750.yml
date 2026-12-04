@@ -680,7 +680,8 @@ jobs:
             echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> "$DEFCONFIG"
             echo "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y" >> "$DEFCONFIG"
           else
-            echo "未启用SUSFS 跳过SUSFS配置"
+            echo "未启用SUSFS：显式关闭（KernelSU Kconfig 里 KSU_SUSFS 默认 y，不关会因缺 fs/susfs.c 而编译失败）"
+            echo "# CONFIG_KSU_SUSFS is not set" >> "$DEFCONFIG"
           fi
 
           echo "CONFIG_TMPFS_XATTR=y" >> ./common/arch/arm64/configs/gki_defconfig

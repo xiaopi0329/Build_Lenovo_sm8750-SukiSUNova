@@ -1,6 +1,113 @@
---- .github/workflows/Build_Lenovo_sm8750.yml.bak-orig	2026-12-05 00:49:20.257090200 +0800
-+++ .github/workflows/Build_Lenovo_sm8750.yml	2026-12-05 00:50:01.356953600 +0800
-@@ -450,13 +450,15 @@
+--- /tmp/up-wf.yml
++++ .github/workflows/Build_Lenovo_sm8750.yml	2026-12-05 05:38:37.667986100 +0800
+@@ -1,3 +14,7 @@
+           - '6.6.89'
+           - '6.6.102'
+           - '6.6.118'
++          - '6.6.139'
+@@ -25,6 +26,24 @@
+         description: "⏰ 自定义构建时间 (留空默认官核时间)"
+         required: false
+         default: ''
++
++      disable_efi:
++        description: "关闭 CONFIG_EFI / EFI_STUB（生成非 PE 布局的内核，用于 KP 引导对照）"
++        required: false
++        default: false
++        type: boolean
++
++      disable_kasan:
++        description: "关闭 KASAN 调试配置（排查 KP 卡开机用）"
++        required: false
++        default: false
++        type: boolean
++
++      enable_kpatch:
++        description: "启用 KernelPatch + KPM（自动关闭 EFI 得非 PE 内核，打入官方 kpimg 后管理器可加载 KPM）"
++        required: false
++        default: false
++        type: boolean
+ 
+       enable_bbg:
+         description: "开启BBG基带守护"
+@@ -91,6 +110,7 @@
+       ENABLE_BBG: ${{ github.event.inputs.enable_bbg }}
+       ENABLE_SUSFS: ${{ github.event.inputs.enable_susfs }}
+       ENABLE_SIGNED: ${{ github.event.inputs.enable_signed }}
++      ENABLE_KPATCH: ${{ github.event.inputs.enable_kpatch }}
+     steps:
+       - uses: actions/checkout@v5
+         with:
+@@ -99,22 +119,24 @@
+         run: |
+           echo "KERNEL_TIME=${{ env.CUSTOM_KERNEL_TIME }}" >> $GITHUB_ENV
+           case "${{ env.KERNEL_VERSION }}" in
+-            "6.6.56")
+-              echo "os_patch_level=2024-11" >> $GITHUB_ENV
+-              echo "releases=TB322FC_1.1.11.120" >> $GITHUB_ENV
+-              ;;
+-            "6.6.89")
+-              echo "os_patch_level=2025-06" >> $GITHUB_ENV
+-              echo "releases=ColorOS_16_400_OPD_Boot" >> $GITHUB_ENV
+-              ;;
+-            "6.6.102")
+-              echo "os_patch_level=2025-10" >> $GITHUB_ENV
+-              echo "releases=TB322FC_1.5.10.096" >> $GITHUB_ENV
+-              ;;
+-            "6.6.118")
+-              echo "os_patch_level=2026-01" >> $GITHUB_ENV
+-              echo "releases=TB322_ZUXOS_1.5.10.183" >> $GITHUB_ENV
+-              ;;
++            "6.6.56")  os_patch_level=2024-11; releases=TB322FC_1.1.11.120 ;;
++            "6.6.89")  os_patch_level=2025-06; releases=ColorOS_16_400_OPD_Boot ;;
++            "6.6.102") os_patch_level=2025-10; releases=TB322FC_1.5.10.096 ;;
++            "6.6.118") os_patch_level=2026-01; releases=TB322_ZUXOS_1.5.10.183 ;;
++            "6.6.139") os_patch_level=2026-05; releases=TB322FC_ZUXOS_2.5.02.086 ;;
+           esac
++          echo "os_patch_level=$os_patch_level" >> $GITHUB_ENV
++          echo "releases=$releases" >> $GITHUB_ENV
++          if [ "${{ env.KERNEL_VERSION }}" = "6.6.139" ]; then
++            echo "TARBALL_URL=https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/${os_patch_level}.tar.gz" >> $GITHUB_ENV
++          else
++            echo "TARBALL_URL=https://github.com/showdo/Build_Lenovo_sm8750/releases/download/common/${os_patch_level}.tar.gz" >> $GITHUB_ENV
++          fi
++          if [ "${{ env.KERNEL_VERSION }}" = "6.6.139" ]; then
++            echo "BOOT_IMG_URL=https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/boot.img" >> $GITHUB_ENV
++          else
++            echo "BOOT_IMG_URL=https://github.com/showdo/AOSP-Testkey-BootSigner/releases/download/$releases/boot.img" >> $GITHUB_ENV
++          fi
+            if [ -z "${{ env.CUSTOM_KERNEL_SUFFIX }}" ]; then
+             case "${{ env.KERNEL_VERSION }}" in
+@@ -129,6 +150,9 @@
+                 ;;
+               "6.6.118")
+                 DEFAULT_SUFFIX='-android15-8-g350f378eb496-ab14943902-4k'
++                ;;
++              "6.6.139")
++                DEFAULT_SUFFIX='-android15-8-g5d4cdf2ffe45-ab16023396-4k'
+                 ;;
+             esac
+             echo "DEFAULT_SUFFIX=$DEFAULT_SUFFIX" >> $GITHUB_ENV
+@@ -150,6 +174,9 @@
+                 ;;
+               6.6.118)
+                 KERNEL_TIME='Thu Feb 26 02:40:50 UTC 2026'
++                ;;
++              6.6.139)
++                KERNEL_TIME='Wed Aug 5 22:41:46 UTC 2026'
+                 ;;
+             esac
+             echo "KERNEL_TIME=$KERNEL_TIME" >> $GITHUB_ENV
+@@ -176,7 +203,7 @@
+           sudo chmod +x /usr/bin/ccache &&
+           rm -f ./ccache &
+           echo "正在克隆源码仓库..."
+-          aria2c -s16 -x16 -k1M "https://github.com/showdo/Build_Lenovo_sm8750/releases/download/common/${{ env.os_patch_level }}.tar.gz" -o common.tar.gz && \
++          aria2c -s16 -x16 -k1M "${{ env.TARBALL_URL }}" -o common.tar.gz && \
+           mkdir -p common && \
+           tar -xzf common.tar.gz -C common && \
+           rm -f common.tar.gz &
+@@ -450,13 +477,15 @@
            sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/lockdown/lockdown,baseband_guard/ } }' ./common/security/Kconfig
  
        
@@ -20,7 +127,42 @@
 +          echo "KSU_COMMIT=$(git rev-parse --short=8 HEAD)" >> $GITHUB_ENV
            echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
  
-@@ -617,19 +617,7 @@
+@@ -470,7 +498,13 @@
+           cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
+           cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
+           cd ./common
+-          patch -p1 < 50_add_susfs_in_gki-android15-6.6.patch || true
++          patch -p1 < 50_add_susfs_in_gki-android15-6.6.patch
+           patch -p1 -N -F 3 < 69_hide_stuff.patch || true
++          test -f ./fs/susfs.c || { echo "::error::SUSFS 补丁未落地：fs/susfs.c 不存在"; exit 1; }
++          test -f ./include/linux/susfs.h || { echo "::error::SUSFS 头文件缺失：include/linux/susfs.h"; exit 1; }
++          SUSFS_VER=$(grep -m1 -oE 'SUSFS_VERSION[[:space:]]+"[^"]+"' ./include/linux/susfs.h | grep -oE 'v[0-9.]+' || true)
++          echo "SUSFS_VER=$SUSFS_VER" >> $GITHUB_ENV
++          echo "SUSFS 版本: $SUSFS_VER"
+           case "${{ env.KERNEL_VERSION }}" in
+             6.6.56)
+@@ -533,6 +566,20 @@
+         run: |
+           cd kernel_workspace
+           DEFCONFIG="./common/arch/arm64/configs/gki_defconfig"
++
++          # ==================== 可选：关闭 EFI 头 ====================
++          # KernelPatch 只能接管非 PE 布局内核，勾选 enable_kpatch 时强制关闭 EFI
++          if [ "${{ github.event.inputs.disable_efi }}" = "true" ] || [ "${{ github.event.inputs.enable_kpatch }}" = "true" ]; then
++            echo "# CONFIG_EFI is not set" >> "$DEFCONFIG"
++            echo "# CONFIG_EFI_STUB is not set" >> "$DEFCONFIG"
++            echo "==> 已关闭 CONFIG_EFI / CONFIG_EFI_STUB"
++          fi
++
++          # ==================== 可选：关闭 KASAN ====================
++          if [ "${{ github.event.inputs.disable_kasan }}" = "true" ]; then
++            echo "# CONFIG_KASAN is not set" >> "$DEFCONFIG"
++            echo "==> 已追加 # CONFIG_KASAN is not set"
++          fi
+ 
+           # ==================== Droidspaces 内核配置 ====================
+           if [ "${{ env.ENABLE_DROIDSPACES }}" != "off" ]; then
+@@ -617,27 +663,25 @@
  
            # ==================== KSU 配置 ====================
            echo "CONFIG_KSU=y" >> "$DEFCONFIG"
@@ -29,6 +171,7 @@
 -          echo 'CONFIG_KSU_FULL_NAME_FORMAT="%TAG_NAME%-%COMMIT_SHA%-Re-TG@qdykernel"' >> "$DEFCONFIG"
  
            # ==================== SUSFS 配置 ====================
+           if [ "${{ env.ENABLE_SUSFS }}" == 'true' ];then
              echo "CONFIG_KSU_SUSFS=y" >> "$DEFCONFIG"
 -            echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> "$DEFCONFIG"
              echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> "$DEFCONFIG"
@@ -38,7 +181,21 @@
              echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> "$DEFCONFIG"
 -            echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> "$DEFCONFIG"
 -            echo "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y" >> "$DEFCONFIG"
-@@ -734,6 +730,7 @@
+             echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> "$DEFCONFIG"
+             echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> "$DEFCONFIG"
++            echo "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y" >> "$DEFCONFIG"
+           else
+-            echo "未启用SUSFS 跳过SUSFS配置"
++            echo "未启用SUSFS：显式关闭（KernelSU Kconfig 里 KSU_SUSFS 默认 y，不关会因缺 fs/susfs.c 而编译失败）"
++            echo "# CONFIG_KSU_SUSFS is not set" >> "$DEFCONFIG"
+           fi
+ 
+           echo "CONFIG_TMPFS_XATTR=y" >> ./common/arch/arm64/configs/gki_defconfig
+@@ -734,6 +778,24 @@
            sudo rm -rf /opt/ghc &
            sudo rm -rf /opt/hostedtoolcache/CodeQL &
            make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache clang" LD="ld.lld" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig &&
@@ -46,12 +203,83 @@
            make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error Image
            
            # 编译后时间劫持二次校验
-@@ -842,7 +839,7 @@
+           echo "--- 编译后环境时间: $(LD_PRELOAD=$PRELOAD_LIBS date) ---"
+           echo "--- 编译后环境文件时间戳: ---"
+           LD_PRELOAD=$PRELOAD_LIBS stat ./Makefile
++          # ===== 构建自检（按 SukiSU 官方约定）=====
++          test -f out/usr/include/linux/unistd.h || { echo "::error::headers_install 未生效，KernelSU preinit 会被禁用"; exit 1; }
++          test -f out/drivers/kernelsu/preinit/blob.o || { echo "::error::KernelSU preinit 未编译（shell-at-init 缺失）"; exit 1; }
++          grep -q "^CONFIG_KSU=y" out/.config || { echo "::error::CONFIG_KSU 未启用"; exit 1; }
++          if [ "$ENABLE_SUSFS" = "true" ]; then grep -q "^CONFIG_KSU_SUSFS=y" out/.config || { echo "::error::CONFIG_KSU_SUSFS 未启用"; exit 1; }; fi
++          if [ "$ENABLE_KPATCH" = "true" ]; then
++            if grep -q "^CONFIG_EFI=y" out/.config; then echo "::error::KernelPatch 需要非 PE 内核，但 CONFIG_EFI=y"; exit 1; fi
++            grep -q "^CONFIG_KPM=y" out/.config || { echo "::error::KPM 需要 CONFIG_KPM=y"; exit 1; }
++            grep -q "^CONFIG_KALLSYMS_ALL=y" out/.config || { echo "::error::KPM 需要 CONFIG_KALLSYMS_ALL=y"; exit 1; }
++          fi
++          grep -E "^CONFIG_(KSU|KPM|KSU_SUSFS|EFI|KALLSYMS|KALLSYMS_ALL|KASAN)=" out/.config | tee out/config-ksu.txt || true
+@@ -809,6 +865,50 @@
+             }
+ 
+             core.info(`旧缓存清理完成，共删除 ${deleted} 个缓存`);
++
++      - name: 🩹 Patch KernelPatch + KPM (打入 kpimg 让 KPM 可用)
++        if: ${{ github.event.inputs.enable_kpatch == 'true' }}
++        run: |
++          set -o pipefail
++          cd kernel_workspace
++          IMG=./common/out/arch/arm64/boot/Image
++          # kptools-linux-nop = SukiSU fork 源码 + 非 PE 入口回退（官方 0.14.0 只认 offset0 为 b 的布局）
++          aria2c -s4 -x4 "https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/kptools-linux-nop" -o kptools-linux-nop
++          aria2c -s4 -x4 "https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/kpimg" -o kpimg
++          echo "8d19c43632ab4f71341813c4f84295c3281a3f9cddbb107806ceb5a74d76540f  kptools-linux-nop" | sha256sum -c -
++          echo "ab020f31ca1c058603917e46d8a6691fbce0dd5cdc135a9cd8dc780e89472716  kpimg" | sha256sum -c -
++          chmod +x ./kptools-linux-nop
++          python3 - "$IMG" <<'PYEOF'
++          import sys
++          d=open(sys.argv[1],'rb').read(8)
++          assert d[:4]==bytes([0x1f,0x20,0x03,0xd5]), '::error::Image 头部不是 nop（PE/UEFI 或未知布局）: %s' % d.hex()
++          w=int.from_bytes(d[4:8],'little')
++          assert w>>26 == 0x05, '::error::offset4 不是 b 指令: %08x' % w
++          print('[ok] 非 PE 布局，入口 b 指令待改指 kpimg')
++          PYEOF
++          ./kptools-linux-nop -p -i "$IMG" -k ./kpimg -o "$IMG.kp" | tee /tmp/kp.log
++          grep -q "kernel uefi header: false" /tmp/kp.log || { echo "::error::kptools 判定为 PE(UEFI) 布局，拒绝接管"; exit 1; }
++          grep -q "patch done" /tmp/kp.log || { echo "::error::kptools 未完成打补丁"; exit 1; }
++          python3 - "$IMG.kp" <<'PYEOF'
++          import sys
++          d=open(sys.argv[1],'rb').read(8)
++          assert d[:4]==bytes([0x1f,0x20,0x03,0xd5]), '::error::补丁后头部异常: %s' % d.hex()
++          w=int.from_bytes(d[4:8],'little')
++          assert w>>26 == 0x05, '::error::补丁后入口不是 b 指令: %08x' % w
++          imm=w & 0x03ffffff
++          assert imm!=0, '::error::入口跳转立即数为 0'
++          print('[ok] 入口已改指 kpimg, imm26=0x%06x' % imm)
++          PYEOF
++          mv "$IMG.kp" "$IMG"
++          ls -l "$IMG"
++          rm -f ./kptools-linux-nop ./kpimg
+ 
+       - name: 📦 ReName Image  (修改镜像名)
+         run: |
+           cd kernel_workspace/common/out/arch/arm64/boot
+           cp ./Image "./kernel"
++          echo "SukiSU 版本串: $($strings ./Image | grep -m1 -oE 'v[0-9]+[.][0-9]+[.][0-9]+-[0-9a-f]{6,}@[A-Za-z0-9._-]+' || echo unknown)"
++          echo "SUSFS 版本: $SUSFS_VER"
+@@ -831,7 +926,7 @@
+           rm -f boot_avb_tool.tar.gz && \
+           cp ./common/out/arch/arm64/boot/Image ./boot_avb_tool/AOSP-Testkey-BootSigner-main/kernel
+           cd boot_avb_tool/AOSP-Testkey-BootSigner-main && \
+-          curl -L -o boot.img https://github.com/showdo/AOSP-Testkey-BootSigner/releases/download/${{ env.releases }}/boot.img
++          curl -L -o boot.img "${{ env.BOOT_IMG_URL }}"
+           chmod +x ./tools/magiskboot
+           ./tools/magiskboot repack boot.img
+           rm -f ./boot.img kernel
+@@ -842,7 +937,7 @@
          if: ${{ env.ENABLE_SIGNED == 'true' }}
          uses: actions/upload-artifact@v5
          with:
 -         name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_BakaSU_AOSP_Signed
-+         name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_SukiSUNova_AOSP_Signed
++         name: Boot_${{ env.KSUVER }}_${{ env.KERNEL_VERSION }}_SukiSUNova${{ github.event.inputs.enable_kpatch == 'true' && '_KPM' || '' }}_AOSP_Signed
           path: kernel_workspace/boot_avb_tool/AOSP-Testkey-BootSigner-main/boot.img
  
    upload_rekernel:

@@ -1,36 +1,60 @@
 # Build_Lenovo_sm8750 · SukiSU Nova 版
 
-> 上游: [qdykernel/Build_Lenovo_sm8750](https://github.com/qdykernel/Build_Lenovo_sm8750) · 本仓库把 root 方案从 **BakaSU** 换成 **SukiSU Nova (builtin)**，其余构建链、SUSFS 补丁、AVB 签名流程保持一致。
+> 上游: [qdykernel/Build_Lenovo_sm8750](https://github.com/qdykernel/Build_Lenovo_sm8750) · 本仓库把 root 方案从 **BakaSU** 换成 **SukiSU Nova (builtin)**，并补上上游没有的 **KernelPatch + KPM** 链路。构建链、SUSFS 补丁、AVB 签名流程与上游一致。
 
 ## 与上游的差异
 
 | 位置 | 上游 (BakaSU) | 本仓库 (SukiSU Nova) |
 |---|---|---|
 | KSU 源 | `Baka-SU/BakaSU` main | `SukiSU-Nova/SukiSU-Nova` **builtin** 分支 |
-| 版本码 | `rev-list --count origin/main + 30700` | `rev-list --count main + 30000 - 4001`（对齐 Nova `kernel/Makefile:62-63`） |
+| 版本码 | `rev-list --count origin/main + 30700` | `rev-list --count main + 30000 - 4001`（对齐 Nova `kernel/Makefile`） |
 | `CONFIG_KSU_FULL_NAME_FORMAT` | 有 | 删除（Nova 由编译期 `-DKSU_VERSION_FULL` 注入） |
-| SUSFS CONFIG | 15 项 | 10 项（去掉 BakaSU 专有 5 项） |
-| KPM | 无 | `CONFIG_KPM=y` |
+| SUSFS CONFIG | 15 项 | 11 项（去掉 BakaSU 专有 5 项，补 `CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER`） |
+| KPM | 无 | `CONFIG_KPM=y`（Kconfig 里 `select KALLSYMS/KALLSYMS_ALL`） |
+| KernelPatch | 无 | 新增步骤 `🩹 Patch KernelPatch + KPM`：自托管 kptools + 官方 kpimg，双 sha256 校验后把内核入口改指 kpimg，管理器才能加载 `.kpm` |
 | preinit | 不涉及 | 编译前增加 `make headers_install` |
-| 产物名 | `..._BakaSU_AOSP_Signed` | `..._SukiSUNova_AOSP_Signed` |
+| 构建自检 | 无 | 新增步骤：headers_install 生效 / `preinit/blob.o` / `CONFIG_KSU` / SUSFS / KPM+EFI 断言 |
+| 产物名 | `..._BakaSU_AOSP_Signed` | `..._SukiSUNova_AOSP_Signed`；勾 `enable_kpatch` 时 `..._SukiSUNova_KPM_AOSP_Signed` |
 
 ## 为什么只能接 builtin 分支
 
 Nova 的 `main` 是 LKM 重写版：`kernel/Kconfig` 中 `config KSU` 为 `tristate`，全篇没有 `KSU_SUSFS*` 符号，`kernel/extension/susfs_extension.c` 只是 stub —— 走 main 会让 SUSFS 整条线静默失效。`builtin` 保留 in-tree 结构与完整 `KernelSU - SUSFS` 菜单，与本仓库的 `susfs4oki` 补丁路线一致。
 
+## 开关（workflow_dispatch）
+
+| 输入 | 类型/默认 | 说明 |
+|---|---|---|
+| `kernel_version` | choice / 6.6.89 | 目标内核版本（6.6.56 / 89 / 102 / 118 / 139） |
+| `custom_kernel_suffix` `custom_kernel_time` | string / 空 | 覆盖内核名称与构建时间 |
+| `enable_susfs` | bool / true | SUSFS 补丁与 11 项 CONFIG |
+| `enable_kpatch` | bool / false | KernelPatch + KPM，自动关闭 EFI 生成非 PE 内核 |
+| `disable_efi` | bool / false | 仅关 EFI，用于 KP 引导对照 |
+| `disable_kasan` | bool / false | 关 KASAN，排查用（实测单关 KASAN 会让本机内核不可引导，仅作对照） |
+| `enable_bbg` `enable_ReKernel` `enable_Adios` `enable_droidspaces` `enable_droidspaces_ntsync` `enable_signed` | 各类 | 与上游同名同义 |
+
+## KPM 为什么必须关 EFI
+
+- KPM 不是「编译开关一开就有」：`kernel/extension/kpm/kpm.c` 借助 `__arm64_sys_truncate` 上的 supercall 与 KernelPatch 握手（ABI v2），前提是 kpimg 已接管内核启动并装好 supercall。
+- kptools 把内核镜像开头那条 `b` 指令改指 kpimg（入口接管）。实测：**PE/UEFI 布局（`CONFIG_EFI=y`）下 KP 一律卡开机**（03/04/05/06/15 五个对照件全卡）；关 EFI 得到非 PE 布局（offset0=`nop`、offset4=`b`）后，同一个 kpimg 直接开机且 KPM 可用（16 号件）。
+- 所以 `enable_kpatch=true` 会自动追加 `# CONFIG_EFI is not set` / `# CONFIG_EFI_STUB is not set`，KP 步骤再断言 `kernel uefi header: false`，否则直接失败退出。
+- 官方 `kptools-linux`（release 0.14.0）只认 offset0 为 `b` 的布局，对非 PE 件报 `kernel primary entry: d503201f` 并失败。本仓库自托管的 `kptools-linux-nop` = fork 源码 + 非 PE 入口回退，构建自检与 KP 步骤都用 sha256 固定它。
+
 ## 产物验收顺序
 
-1. `out/.config` 中 `CONFIG_KSU=y`、`CONFIG_KPM=y`、`CONFIG_KSU_SUSFS=y` 及子项均在；
-2. 编译日志出现 `-- SukiSU-Nova version: 3xxxx [v3.0.0-xxxxxxxx@builtin]` 与 `-- SUSFS_VERSION: vX.Y.Z`；
-3. `Image` 中 strings 可见 `kernelsu`、`/data/adb/ksu`；
-4. AVB 重签后 `verify_image` 通过；
-5. 真机启动后安装 **Nova 管理器**（包名 `com.sukisu.nova`，与内核签名字节绑定），执行 `ksud susfs status`。
+1. `out/.config`：`CONFIG_KSU=y`、`CONFIG_KPM=y`（勾 KPM 时）、`CONFIG_KSU_SUSFS=y` 及 11 项子项在；
+2. 编译日志：`-- SukiSU-Nova version: 3xxxx [v3.0.0-xxxxxxxx@builtin]`、`-- SUSFS_VERSION: vX.Y.Z`；
+3. KP 步骤日志：`kernel uefi header: false` + `patch done`，且校验出 `imm26` 非 0；
+4. `Image` strings 可见 `kernelsu`、`/data/adb/ksu`、`susfs is initialized`；
+5. AVB 重签后 `verify_image` 通过；
+6. 真机启动后装 **Nova 管理器**（`com.sukisu.nova`），执行 `ksud susfs status`，并在管理器里加载 `.kpm` 验证 KPM。
 
 ## 注意
 
-- 管理器必须用 Nova 版；BakaSU/官方 KernelSU 的管理器识别不了本内核。
+- 管理器必须 Nova 版；BakaSU/官方 KernelSU 的管理器识别不了本内核。
+- KPM 只在内核里提供加载器，实际模块由管理器侧安装；未刷 KP 内核时管理器会提示不支持（`-EOPNOTSUPP`）。
 - 若编译报 `undeclared susfs_*`，是 susfs 补丁与 Nova builtin 期望版本不匹配，回 `susfs4ksu` 换对应 tag。
 - `builtin` 分支最后更新 2026-11-15（v3.0.0），上游主推 LKM；升级 Nova 后需重跑全流程。
+- release `common` 里的自托管资产（`2026-05.tar.gz` rootless 源码、`boot.img` 6.6.139 原厂模板、`kpimg`、`kptools-linux`、`kptools-linux-nop`）被 CI 的 sha256 断言锁定，替换前先同步工作流里的校验值。
 
 ---
 
