@@ -39,6 +39,12 @@ on:
         default: false
         type: boolean
 
+      enable_kpatch:
+        description: "集成 KernelPatch + KPM（自动关闭 EFI 头并打入官方路由 kpimg）"
+        required: false
+        default: false
+        type: boolean
+
       enable_bbg:
         description: "开启BBG基带守护"
         required: false
@@ -556,7 +562,8 @@ jobs:
           DEFCONFIG="./common/arch/arm64/configs/gki_defconfig"
 
           # ==================== 可选：关闭 EFI 头 ====================
-          if [ "${{ github.event.inputs.disable_efi }}" = "true" ]; then
+          # KernelPatch 只能接管非 PE 布局内核，勾选 enable_kpatch 时强制关闭 EFI
+          if [ "${{ github.event.inputs.disable_efi }}" = "true" ] || [ "${{ github.event.inputs.enable_kpatch }}" = "true" ]; then
             echo "# CONFIG_EFI is not set" >> "$DEFCONFIG"
             echo "# CONFIG_EFI_STUB is not set" >> "$DEFCONFIG"
             echo "==> 已关闭 CONFIG_EFI / CONFIG_EFI_STUB"
@@ -839,6 +846,24 @@ jobs:
             }
 
             core.info(`旧缓存清理完成，共删除 ${deleted} 个缓存`);
+
+      - name: 🩹 Patch KernelPatch + KPM (打入 kpimg 让 KPM 可用)
+        if: ${{ github.event.inputs.enable_kpatch == 'true' }}
+        run: |
+          set -o pipefail
+          cd kernel_workspace
+          aria2c -s4 -x4 "https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/kptools-linux" -o kptools-linux
+          aria2c -s4 -x4 "https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/kpimg" -o kpimg
+          chmod +x ./kptools-linux
+          ./kptools-linux -p -i ./common/out/arch/arm64/boot/Image -k ./kpimg -o ./common/out/arch/arm64/boot/Image.kp | tee /tmp/kp.log
+          if ! grep -q "kernel uefi header: false" /tmp/kp.log; then
+            echo "::error::KernelPatch 需要非 PE 布局内核，当前 Image 仍是 PE(UEFI) 头，无法接管"
+            exit 1
+          fi
+          grep -q "patch done" /tmp/kp.log
+          mv ./common/out/arch/arm64/boot/Image.kp ./common/out/arch/arm64/boot/Image
+          ls -l ./common/out/arch/arm64/boot/Image
+          rm -f ./kptools-linux ./kpimg
 
       - name: 📦 ReName Image  (修改镜像名)
         run: |
