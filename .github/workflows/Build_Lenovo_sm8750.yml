@@ -14,6 +14,7 @@ on:
           - '6.6.89'
           - '6.6.102'
           - '6.6.118'
+          - '6.6.139'
         default: '6.6.89'
         
       custom_kernel_suffix:
@@ -99,23 +100,19 @@ jobs:
         run: |
           echo "KERNEL_TIME=${{ env.CUSTOM_KERNEL_TIME }}" >> $GITHUB_ENV
           case "${{ env.KERNEL_VERSION }}" in
-            "6.6.56")
-              echo "os_patch_level=2024-11" >> $GITHUB_ENV
-              echo "releases=TB322FC_1.1.11.120" >> $GITHUB_ENV
-              ;;
-            "6.6.89")
-              echo "os_patch_level=2025-06" >> $GITHUB_ENV
-              echo "releases=ColorOS_16_400_OPD_Boot" >> $GITHUB_ENV
-              ;;
-            "6.6.102")
-              echo "os_patch_level=2025-10" >> $GITHUB_ENV
-              echo "releases=TB322FC_1.5.10.096" >> $GITHUB_ENV
-              ;;
-            "6.6.118")
-              echo "os_patch_level=2026-01" >> $GITHUB_ENV
-              echo "releases=TB322_ZUXOS_1.5.10.183" >> $GITHUB_ENV
-              ;;
+            "6.6.56")  os_patch_level=2024-11; releases=TB322FC_1.1.11.120 ;;
+            "6.6.89")  os_patch_level=2025-06; releases=ColorOS_16_400_OPD_Boot ;;
+            "6.6.102") os_patch_level=2025-10; releases=TB322FC_1.5.10.096 ;;
+            "6.6.118") os_patch_level=2026-01; releases=TB322_ZUXOS_1.5.10.183 ;;
+            "6.6.139") os_patch_level=2026-05; releases=TB322FC_ZUXOS_2.5.02.086 ;;
           esac
+          echo "os_patch_level=$os_patch_level" >> $GITHUB_ENV
+          echo "releases=$releases" >> $GITHUB_ENV
+          if [ "${{ env.KERNEL_VERSION }}" = "6.6.139" ]; then
+            echo "TARBALL_URL=https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/${os_patch_level}.tar.gz" >> $GITHUB_ENV
+          else
+            echo "TARBALL_URL=https://github.com/showdo/Build_Lenovo_sm8750/releases/download/common/${os_patch_level}.tar.gz" >> $GITHUB_ENV
+          fi
            if [ -z "${{ env.CUSTOM_KERNEL_SUFFIX }}" ]; then
             case "${{ env.KERNEL_VERSION }}" in
               "6.6.56")
@@ -129,6 +126,9 @@ jobs:
                 ;;
               "6.6.118")
                 DEFAULT_SUFFIX='-android15-8-g350f378eb496-ab14943902-4k'
+                ;;
+              "6.6.139")
+                DEFAULT_SUFFIX='-android15-8-g5d4cdf2ffe45-ab16023396-4k'
                 ;;
             esac
             echo "DEFAULT_SUFFIX=$DEFAULT_SUFFIX" >> $GITHUB_ENV
@@ -150,6 +150,9 @@ jobs:
                 ;;
               6.6.118)
                 KERNEL_TIME='Thu Feb 26 02:40:50 UTC 2026'
+                ;;
+              6.6.139)
+                KERNEL_TIME='Wed Aug 5 22:41:46 UTC 2026'
                 ;;
             esac
             echo "KERNEL_TIME=$KERNEL_TIME" >> $GITHUB_ENV
@@ -176,7 +179,7 @@ jobs:
           sudo chmod +x /usr/bin/ccache &&
           rm -f ./ccache &
           echo "正在克隆源码仓库..."
-          aria2c -s16 -x16 -k1M "https://github.com/showdo/Build_Lenovo_sm8750/releases/download/common/${{ env.os_patch_level }}.tar.gz" -o common.tar.gz && \
+          aria2c -s16 -x16 -k1M "${{ env.TARBALL_URL }}" -o common.tar.gz && \
           mkdir -p common && \
           tar -xzf common.tar.gz -C common && \
           rm -f common.tar.gz &
