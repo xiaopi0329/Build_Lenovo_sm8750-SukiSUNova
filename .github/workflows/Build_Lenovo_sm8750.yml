@@ -498,6 +498,8 @@ jobs:
           cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
           cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
           cd ./common
+          # 清掉之前 lz4/zstd 步骤留下的 .rej（002-zstd.patch 用 || true 容忍），否则会把历史 reject 误判成本步的
+          find . -name "*.rej" -delete
           # 6.6.139 的 show_smaps_rollup case-4 只有一个带大括号的分支，补丁里另一个无大括号变体必然 reject；
           # 已应用的那条更完整（含 last_vma_end 更新），reject 可容忍但必须逐项核对，其他文件不允许有 reject
           patch -p1 -N -F3 < 50_add_susfs_in_gki-android15-6.6.patch || true
