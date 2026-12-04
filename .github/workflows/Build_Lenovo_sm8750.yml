@@ -113,6 +113,11 @@ jobs:
           else
             echo "TARBALL_URL=https://github.com/showdo/Build_Lenovo_sm8750/releases/download/common/${os_patch_level}.tar.gz" >> $GITHUB_ENV
           fi
+          if [ "${{ env.KERNEL_VERSION }}" = "6.6.139" ]; then
+            echo "BOOT_IMG_URL=https://github.com/xiaopi0329/Build_Lenovo_sm8750-SukiSUNova/releases/download/common/boot.img" >> $GITHUB_ENV
+          else
+            echo "BOOT_IMG_URL=https://github.com/showdo/AOSP-Testkey-BootSigner/releases/download/$releases/boot.img" >> $GITHUB_ENV
+          fi
            if [ -z "${{ env.CUSTOM_KERNEL_SUFFIX }}" ]; then
             case "${{ env.KERNEL_VERSION }}" in
               "6.6.56")
@@ -831,7 +836,7 @@ jobs:
           rm -f boot_avb_tool.tar.gz && \
           cp ./common/out/arch/arm64/boot/Image ./boot_avb_tool/AOSP-Testkey-BootSigner-main/kernel
           cd boot_avb_tool/AOSP-Testkey-BootSigner-main && \
-          curl -L -o boot.img https://github.com/showdo/AOSP-Testkey-BootSigner/releases/download/${{ env.releases }}/boot.img
+          curl -L -o boot.img "${{ env.BOOT_IMG_URL }}"
           chmod +x ./tools/magiskboot
           ./tools/magiskboot repack boot.img
           rm -f ./boot.img kernel
