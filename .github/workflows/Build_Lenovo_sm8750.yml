@@ -498,7 +498,19 @@ jobs:
           cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
           cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
           cd ./common
-          patch -p1 < 50_add_susfs_in_gki-android15-6.6.patch
+          # 6.6.139 的 show_smaps_rollup case-4 只有一个带大括号的分支，补丁里另一个无大括号变体必然 reject；
+          # 已应用的那条更完整（含 last_vma_end 更新），reject 可容忍但必须逐项核对，其他文件不允许有 reject
+          patch -p1 -N -F3 < 50_add_susfs_in_gki-android15-6.6.patch || true
+          OTHER_REJ=$(find . -name "*.rej" ! -name "task_mmu.c.rej" | head -3)
+          if [ -n "$OTHER_REJ" ]; then echo "::error::SUSFS 补丁有意外 reject: $OTHER_REJ"; exit 1; fi
+          if [ -f ./fs/proc/task_mmu.c.rej ]; then
+            echo "[INFO] task_mmu.c 存在 1 个 hunk reject（6.6.139 case-4 变体差异），核对已应用分支"
+            grep -q "SUSFS_IS_INODE_SUS_MAP" ./fs/proc/task_mmu.c || { echo "::error::SUSFS SUS_MAP 未落到 fs/proc/task_mmu.c"; exit 1; }
+            rm -f ./fs/proc/task_mmu.c.rej
+          fi
+          TM_CNT=$(grep -c "SUSFS_IS_INODE_SUS_MAP" ./fs/proc/task_mmu.c || true)
+          echo "[ok] fs/proc/task_mmu.c 中 SUSFS_IS_INODE_SUS_MAP 出现 $TM_CNT 次"
+          test "$TM_CNT" -ge 2 || { echo "::error::SUSFS SUS_MAP 覆盖不足（$TM_CNT）"; exit 1; }
           patch -p1 -N -F 3 < 69_hide_stuff.patch || true
           test -f ./fs/susfs.c || { echo "::error::SUSFS 补丁未落地：fs/susfs.c 不存在"; exit 1; }
           test -f ./include/linux/susfs.h || { echo "::error::SUSFS 头文件缺失：include/linux/susfs.h"; exit 1; }
