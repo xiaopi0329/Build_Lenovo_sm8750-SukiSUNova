@@ -28,9 +28,7 @@ Nova 的 `main` 是 LKM 重写版：`kernel/Kconfig` 中 `config KSU` 为 `trist
 | `custom_kernel_suffix` `custom_kernel_time` | string / 空 | 覆盖内核名称与构建时间 |
 | `enable_susfs` | bool / true | SUSFS 补丁与 11 项 CONFIG |
 | `enable_kpatch` | bool / false | KernelPatch + KPM，自动关闭 EFI 生成非 PE 内核 |
-| `disable_efi` | bool / false | 仅关 EFI，用于 KP 引导对照 |
-| `disable_kasan` | bool / false | 关 KASAN，排查用（实测单关 KASAN 会让本机内核不可引导，仅作对照） |
-| `enable_bbg` `enable_ReKernel` `enable_Adios` `enable_droidspaces` `enable_droidspaces_ntsync` `enable_signed` | 各类 | 与上游同名同义 |
+| `enable_bbg` `enable_ReKernel` `enable_droidspaces` `enable_droidspaces_ntsync` `enable_signed` | 各类 | 与上游同名同义 |
 
 ## KPM 为什么必须关 EFI
 
